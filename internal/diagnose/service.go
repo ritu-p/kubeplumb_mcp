@@ -15,15 +15,13 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-// CheckService verifies that a Service is wired to at least one ready backend.
+// CheckService verifies that a Service has at least one ready backend:
+// it exists, exposes the port, its selector matches Ready pods, named
+// targetPorts resolve and the EndpointSlices have ready endpoints.
+// Pass port 0 to check every port.
 //
-// It walks the same chain kube-proxy depends on: the Service exists, exposes
-// the requested port, its selector matches pods, those pods are Ready, named
-// targetPorts resolve, and the EndpointSlices contain ready endpoints.
-// port may be 0 to check every port the Service exposes.
-//
-// A non-nil error means the check itself could not run (for example the API
-// call was forbidden); a diagnosed problem is returned as a blocked Result.
+// An error means the check couldn't run (e.g. forbidden). Problems it finds
+// come back as a blocked Result with a nil error.
 func CheckService(ctx context.Context, cs kubernetes.Interface, namespace, name string, port int) (Result, error) {
 	svc, err := cs.CoreV1().Services(namespace).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -153,8 +151,7 @@ func CheckService(ctx context.Context, cs kubernetes.Interface, namespace, name 
 	readyEndpoints := 0
 	for _, s := range sliceList.Items {
 		for _, ep := range s.Endpoints {
-			// A nil Ready condition means "unknown" and is treated as ready,
-			// which is how the EndpointSlice API tells consumers to read it.
+			// nil Ready means unknown; the EndpointSlice API says to treat that as ready
 			if ep.Conditions.Ready == nil || *ep.Conditions.Ready {
 				readyEndpoints++
 			}
@@ -188,7 +185,7 @@ func isPodReady(p *corev1.Pod) bool {
 	return false
 }
 
-// podStatusDetail gives the most useful one-line reason a pod is not ready.
+// podStatusDetail returns a one-line reason why the pod isn't ready.
 func podStatusDetail(p *corev1.Pod) string {
 	for _, cs := range p.Status.ContainerStatuses {
 		if cs.State.Waiting != nil && cs.State.Waiting.Reason != "" {

@@ -1,5 +1,4 @@
-// Package tools exposes the diagnose checks as MCP tools.
-// Handlers stay thin: validate input, call diagnose, return the Result.
+// Package tools registers the diagnose checks as MCP tools.
 package tools
 
 import (
@@ -16,11 +15,11 @@ import (
 	"github.com/rituk/kubeplumb_mcp/internal/diagnose"
 )
 
-// callTimeout bounds every tool call so a slow API server cannot hang a session.
-const callTimeout = 20 * time.Second
-const idleTimeoutCallTimeout = 85 * time.Second
+const (
+	callTimeout            = 20 * time.Second
+	idleTimeoutCallTimeout = 85 * time.Second // has to outlast the 60s observation window
+)
 
-// Register adds every tool to the server.
 func Register(s *mcp.Server, cs kubernetes.Interface, restConfig *rest.Config) {
 	notDestructive := false
 	notOpenWorld := false
@@ -74,7 +73,6 @@ func Register(s *mcp.Server, cs kubernetes.Interface, restConfig *rest.Config) {
 	}, detectIdleTimeout(cs, restConfig))
 }
 
-// CheckServiceInput is the argument schema for check_service.
 type CheckServiceInput struct {
 	Namespace string `json:"namespace" jsonschema:"namespace of the Service"`
 	Service   string `json:"service" jsonschema:"name of the Service"`

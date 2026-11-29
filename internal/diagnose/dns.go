@@ -145,7 +145,7 @@ func CheckDNS(ctx context.Context, cs kubernetes.Interface) (Result, error) {
 	readyEndpoints := 0
 	for _, slice := range sliceList.Items {
 		for _, endpoint := range slice.Endpoints {
-			// A nil Ready condition means "unknown" and is treated as ready.
+			// nil Ready counts as ready, same as in CheckService
 			if endpoint.Conditions.Ready == nil || *endpoint.Conditions.Ready {
 				readyEndpoints++
 			}

@@ -16,7 +16,7 @@ import (
 	"github.com/rituk/kubeplumb_mcp/internal/tools"
 )
 
-// version is overridden at build time with -ldflags "-X main.version=...".
+// set with -ldflags "-X main.version=..."
 var version = "0.1.0-dev"
 
 func main() {
@@ -24,7 +24,7 @@ func main() {
 	kubeContext := flag.String("context", "", "kubeconfig context to use (default: the current context)")
 	flag.Parse()
 
-	// stdout carries the MCP protocol, so all logging must go to stderr.
+	// stdout is the MCP transport, so logs go to stderr
 	log.SetOutput(os.Stderr)
 	log.SetPrefix("kubeplumb_mcp: ")
 

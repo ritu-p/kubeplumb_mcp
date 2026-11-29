@@ -1,18 +1,14 @@
-// Package diagnose contains the deterministic connectivity checks.
-// It knows nothing about MCP, so every check can be unit-tested with a fake
-// Kubernetes clientset and reused from a CLI or benchmark harness.
+// Package diagnose holds the connectivity checks. Nothing in here imports
+// MCP, so the checks can be tested against a fake clientset.
 package diagnose
 
 const (
-	// VerdictOK means the check found nothing that would stop traffic.
-	VerdictOK = "ok"
-	// VerdictBlocked means the check found a definite reason traffic fails.
-	VerdictBlocked = "blocked"
-	// VerdictInconclusive means the check could not decide from the API alone.
-	VerdictInconclusive = "inconclusive"
+	VerdictOK           = "ok"           // nothing found that would stop traffic
+	VerdictBlocked      = "blocked"      // found a definite reason traffic fails
+	VerdictInconclusive = "inconclusive" // can't tell from the API alone
 )
 
-// Step names identify where on the path a check failed.
+// Values for Result.FailedStep.
 const (
 	StepService       = "service"
 	StepDNS           = "dns"
@@ -46,5 +42,5 @@ type Evidence struct {
 	Detail    string `json:"detail,omitempty"`
 }
 
-// maxEvidence caps how many objects one result lists, to keep tool output small.
+// keeps tool output small
 const maxEvidence = 10

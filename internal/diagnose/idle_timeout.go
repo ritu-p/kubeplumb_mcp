@@ -21,13 +21,11 @@ import (
 )
 
 const (
-	// DefaultIdleTimeoutObservationSeconds is the default observation window.
 	DefaultIdleTimeoutObservationSeconds = 60
-	// MaxIdleTimeoutObservationSeconds caps any requested observation window.
-	MaxIdleTimeoutObservationSeconds    = 60
-	idleTimeoutConnectionTimeoutSeconds = 5
-	idleTimeoutExecGraceSeconds         = 10
-	idleTimeoutStderrLimit              = 16 * 1024
+	MaxIdleTimeoutObservationSeconds     = 60
+	idleTimeoutConnectionTimeoutSeconds  = 5
+	idleTimeoutExecGraceSeconds          = 10
+	idleTimeoutStderrLimit               = 16 * 1024
 )
 
 // IdleTimeoutFlow selects a source container and an in-cluster Service TCP port.
