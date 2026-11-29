@@ -11,15 +11,19 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 
 	"github.com/rituk/kubeplumb_mcp/internal/diagnose"
 )
 
 // callTimeout bounds every tool call so a slow API server cannot hang a session.
 const callTimeout = 20 * time.Second
+const idleTimeoutCallTimeout = 85 * time.Second
 
 // Register adds every tool to the server.
-func Register(s *mcp.Server, cs kubernetes.Interface) {
+func Register(s *mcp.Server, cs kubernetes.Interface, restConfig *rest.Config) {
+	notDestructive := false
+	notOpenWorld := false
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "check_service",
 		Description: "Check whether a Kubernetes Service can route traffic to a ready backend. " +
@@ -45,6 +49,29 @@ func Register(s *mcp.Server, cs kubernetes.Interface) {
 			"CNI-specific policy layers and actual packet delivery are not verified.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true},
 	}, evaluateNetworkPolicies(cs))
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "diagnose_connectivity",
+		Description: "Diagnose connectivity from a source pod to a destination Service in path order: " +
+			"cluster DNS health, Service health, then standard NetworkPolicy rules for every ready Pod backend. " +
+			"NetworkPolicy checks use the resolved backend targetPort. This API-based check does not query DNS " +
+			"or verify packet delivery.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true},
+	}, diagnoseConnectivity(cs))
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "detect_idle_timeout",
+		Description: "Measure when a held-open TCP connection from a source Pod container to an in-cluster " +
+			"Service closes. Requires pods/exec permission and sh, BusyBox-compatible nc, awk, sleep, mkfifo, writable /tmp, and /proc TCP state in the container. " +
+			"Allows up to 5 seconds to establish the connection and observes it for at most 60 seconds; a connection that remains open through the limit is reported as such. " +
+			"This active probe reports timing only and does not attribute the close to a specific component.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    false,
+			DestructiveHint: &notDestructive,
+			IdempotentHint:  false,
+			OpenWorldHint:   &notOpenWorld,
+		},
+	}, detectIdleTimeout(cs, restConfig))
 }
 
 // CheckServiceInput is the argument schema for check_service.
@@ -120,6 +147,88 @@ func evaluateNetworkPolicies(cs kubernetes.Interface) mcp.ToolHandlerFor[Evaluat
 			DestinationPod:       in.DestinationPod,
 			Port:                 in.Port,
 			Protocol:             protocol,
+		})
+		return nil, result, err
+	}
+}
+
+type DiagnoseConnectivityInput struct {
+	SourceNamespace      string `json:"source_namespace" jsonschema:"namespace of the source pod"`
+	SourcePod            string `json:"source_pod" jsonschema:"name of the source pod"`
+	DestinationNamespace string `json:"destination_namespace" jsonschema:"namespace of the destination Service"`
+	DestinationService   string `json:"destination_service" jsonschema:"name of the destination Service"`
+	Port                 int    `json:"port" jsonschema:"destination Service port number from 1 through 65535"`
+	Protocol             string `json:"protocol,omitempty" jsonschema:"TCP, UDP, or SCTP; defaults to TCP"`
+}
+
+func diagnoseConnectivity(cs kubernetes.Interface) mcp.ToolHandlerFor[DiagnoseConnectivityInput, diagnose.Result] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in DiagnoseConnectivityInput) (*mcp.CallToolResult, diagnose.Result, error) {
+		if in.SourceNamespace == "" || in.SourcePod == "" ||
+			in.DestinationNamespace == "" || in.DestinationService == "" {
+			return nil, diagnose.Result{}, errors.New("source namespace and pod, and destination namespace and service are required")
+		}
+		if in.Port < 1 || in.Port > 65535 {
+			return nil, diagnose.Result{}, errors.New("destination Service port must be between 1 and 65535")
+		}
+		protocol := corev1.ProtocolTCP
+		if in.Protocol != "" {
+			protocol = corev1.Protocol(strings.ToUpper(strings.TrimSpace(in.Protocol)))
+		}
+		if protocol != corev1.ProtocolTCP &&
+			protocol != corev1.ProtocolUDP &&
+			protocol != corev1.ProtocolSCTP {
+			return nil, diagnose.Result{}, errors.New("protocol must be TCP, UDP, or SCTP")
+		}
+
+		ctx, cancel := context.WithTimeout(ctx, callTimeout)
+		defer cancel()
+
+		result, err := diagnose.DiagnoseConnectivity(ctx, cs, diagnose.ConnectivityFlow{
+			SourceNamespace:      in.SourceNamespace,
+			SourcePod:            in.SourcePod,
+			DestinationNamespace: in.DestinationNamespace,
+			DestinationService:   in.DestinationService,
+			Port:                 in.Port,
+			Protocol:             protocol,
+		})
+		return nil, result, err
+	}
+}
+
+type DetectIdleTimeoutInput struct {
+	SourceNamespace      string `json:"source_namespace" jsonschema:"namespace of the source pod"`
+	SourcePod            string `json:"source_pod" jsonschema:"name of the source pod"`
+	Container            string `json:"container,omitempty" jsonschema:"optional running container in the source pod; defaults to the kubectl default or first container"`
+	DestinationNamespace string `json:"destination_namespace" jsonschema:"namespace of the destination Service"`
+	DestinationService   string `json:"destination_service" jsonschema:"name of the destination Service"`
+	Port                 int    `json:"port" jsonschema:"TCP Service port number from 1 through 65535"`
+	MaxWaitSeconds       int    `json:"max_wait_seconds,omitempty" jsonschema:"maximum observation period from 1 through 60 seconds; defaults to 60"`
+}
+
+func detectIdleTimeout(cs kubernetes.Interface, restConfig *rest.Config) mcp.ToolHandlerFor[DetectIdleTimeoutInput, diagnose.Result] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in DetectIdleTimeoutInput) (*mcp.CallToolResult, diagnose.Result, error) {
+		if in.SourceNamespace == "" || in.SourcePod == "" ||
+			in.DestinationNamespace == "" || in.DestinationService == "" {
+			return nil, diagnose.Result{}, errors.New("source namespace and pod, and destination namespace and service are required")
+		}
+		if in.Port < 1 || in.Port > 65535 {
+			return nil, diagnose.Result{}, errors.New("destination Service TCP port must be between 1 and 65535")
+		}
+		if in.MaxWaitSeconds < 0 || in.MaxWaitSeconds > diagnose.MaxIdleTimeoutObservationSeconds {
+			return nil, diagnose.Result{}, errors.New("max_wait_seconds must be between 1 and 60 when provided")
+		}
+
+		ctx, cancel := context.WithTimeout(ctx, idleTimeoutCallTimeout)
+		defer cancel()
+
+		result, err := diagnose.DetectIdleTimeout(ctx, cs, restConfig, diagnose.IdleTimeoutFlow{
+			SourceNamespace:      in.SourceNamespace,
+			SourcePod:            in.SourcePod,
+			Container:            in.Container,
+			DestinationNamespace: in.DestinationNamespace,
+			DestinationService:   in.DestinationService,
+			Port:                 in.Port,
+			MaxWaitSeconds:       in.MaxWaitSeconds,
 		})
 		return nil, result, err
 	}

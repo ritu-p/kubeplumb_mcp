@@ -1,0 +1,26 @@
+# Optional permission for running detect_idle_timeout from the kubeplumb-mcp
+# ServiceAccount in this namespace. Copy/update the namespace for each source
+# Pod namespace that should be eligible for active probes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubeplumb-mcp-active-probe
+  namespace: default
+rules:
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubeplumb-mcp-active-probe
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubeplumb-mcp-active-probe
+subjects:
+  - kind: ServiceAccount
+    name: kubeplumb-mcp
+    namespace: default

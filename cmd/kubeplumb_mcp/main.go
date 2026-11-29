@@ -28,13 +28,13 @@ func main() {
 	log.SetOutput(os.Stderr)
 	log.SetPrefix("kubeplumb_mcp: ")
 
-	cs, err := kube.NewClient(*kubeconfig, *kubeContext, "kubeplumb_mcp/"+version)
+	cs, restConfig, err := kube.NewClientWithConfig(*kubeconfig, *kubeContext, "kubeplumb_mcp/"+version)
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "kubeplumb_mcp", Version: version}, nil)
-	tools.Register(server, cs)
+	tools.Register(server, cs, restConfig)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

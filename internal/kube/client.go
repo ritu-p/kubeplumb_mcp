@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
 
@@ -15,6 +16,13 @@ import (
 // kubeconfig is found, client-go falls back to the in-cluster service account,
 // so the same binary works on a laptop and inside a pod.
 func NewClient(kubeconfig, kubeContext, userAgent string) (kubernetes.Interface, error) {
+	cs, _, err := NewClientWithConfig(kubeconfig, kubeContext, userAgent)
+	return cs, err
+}
+
+// NewClientWithConfig returns the clientset and its REST configuration for tools
+// that need Kubernetes API streaming operations in addition to normal API calls.
+func NewClientWithConfig(kubeconfig, kubeContext, userAgent string) (kubernetes.Interface, *rest.Config, error) {
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
 	if kubeconfig != "" {
 		rules.ExplicitPath = kubeconfig
@@ -23,7 +31,7 @@ func NewClient(kubeconfig, kubeContext, userAgent string) (kubernetes.Interface,
 
 	cfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, overrides).ClientConfig()
 	if err != nil {
-		return nil, fmt.Errorf("load kubernetes config: %w", err)
+		return nil, nil, fmt.Errorf("load kubernetes config: %w", err)
 	}
 	cfg.UserAgent = userAgent
 	// Keep the server a polite API client; diagnosis is a handful of reads.
@@ -32,7 +40,7 @@ func NewClient(kubeconfig, kubeContext, userAgent string) (kubernetes.Interface,
 
 	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("create kubernetes client: %w", err)
+		return nil, nil, fmt.Errorf("create kubernetes client: %w", err)
 	}
-	return cs, nil
+	return cs, cfg, nil
 }
