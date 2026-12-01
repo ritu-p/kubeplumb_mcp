@@ -18,10 +18,12 @@ import (
 const (
 	callTimeout            = 20 * time.Second
 	idleTimeoutCallTimeout = 85 * time.Second // has to outlast the 60s observation window
+	runProbeCallTimeout    = 120 * time.Second
 )
 
 func Register(s *mcp.Server, cs kubernetes.Interface, restConfig *rest.Config) {
 	notDestructive := false
+	destructive := true
 	notOpenWorld := false
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "check_service",
@@ -71,6 +73,20 @@ func Register(s *mcp.Server, cs kubernetes.Interface, restConfig *rest.Config) {
 			OpenWorldHint:   &notOpenWorld,
 		},
 	}, detectIdleTimeout(cs, restConfig))
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "run_probe",
+		Description: "After explicit user approval, add a fixed-command BusyBox ephemeral container to a running source Pod " +
+			"and attempt one TCP connection to an in-cluster Service. It requires update on pods/ephemeralcontainers " +
+			"and get on pods/log. The ephemeral-container entry remains in the Pod spec until the Pod is recreated; " +
+			"this tool accepts no external targets or user-supplied commands.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:    false,
+			DestructiveHint: &destructive,
+			IdempotentHint:  false,
+			OpenWorldHint:   &notOpenWorld,
+		},
+	}, runProbe(cs))
 }
 
 type CheckServiceInput struct {
@@ -227,6 +243,48 @@ func detectIdleTimeout(cs kubernetes.Interface, restConfig *rest.Config) mcp.Too
 			DestinationService:   in.DestinationService,
 			Port:                 in.Port,
 			MaxWaitSeconds:       in.MaxWaitSeconds,
+		})
+		return nil, result, err
+	}
+}
+
+type RunProbeInput struct {
+	SourceNamespace      string `json:"source_namespace" jsonschema:"namespace of the source pod"`
+	SourcePod            string `json:"source_pod" jsonschema:"name of the source pod"`
+	DestinationNamespace string `json:"destination_namespace" jsonschema:"namespace of the destination Service"`
+	DestinationService   string `json:"destination_service" jsonschema:"name of the destination Service"`
+	Port                 int    `json:"port" jsonschema:"TCP Service port number from 1 through 65535"`
+	TimeoutSeconds       int    `json:"timeout_seconds,omitempty" jsonschema:"connection timeout from 1 through 30 seconds; defaults to 5"`
+	Approved             bool   `json:"approved" jsonschema:"must be true after the user approves adding an ephemeral container to the source Pod"`
+}
+
+func runProbe(cs kubernetes.Interface) mcp.ToolHandlerFor[RunProbeInput, diagnose.Result] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, in RunProbeInput) (*mcp.CallToolResult, diagnose.Result, error) {
+		if !in.Approved {
+			return nil, diagnose.Result{}, errors.New("run_probe requires explicit user approval (approved must be true)")
+		}
+		if in.SourceNamespace == "" || in.SourcePod == "" ||
+			in.DestinationNamespace == "" || in.DestinationService == "" {
+			return nil, diagnose.Result{}, errors.New("source namespace and pod, and destination namespace and service are required")
+		}
+		if in.Port < 1 || in.Port > 65535 {
+			return nil, diagnose.Result{}, errors.New("destination Service TCP port must be between 1 and 65535")
+		}
+		if in.TimeoutSeconds < 0 || in.TimeoutSeconds > diagnose.MaxRunProbeTimeoutSeconds {
+			return nil, diagnose.Result{}, errors.New("timeout_seconds must be between 1 and 30 when provided")
+		}
+
+		ctx, cancel := context.WithTimeout(ctx, runProbeCallTimeout)
+		defer cancel()
+
+		result, err := diagnose.RunProbe(ctx, cs, diagnose.RunProbeFlow{
+			SourceNamespace:      in.SourceNamespace,
+			SourcePod:            in.SourcePod,
+			DestinationNamespace: in.DestinationNamespace,
+			DestinationService:   in.DestinationService,
+			Port:                 in.Port,
+			TimeoutSeconds:       in.TimeoutSeconds,
+			Approved:             in.Approved,
 		})
 		return nil, result, err
 	}

@@ -13,8 +13,7 @@ Most Kubernetes MCP servers give the model `kubectl` access and leave the debugg
 | `evaluate_network_policies` | Evaluates NetworkPolicy egress and ingress for one pod-to-pod flow and port |
 | `diagnose_connectivity` | Runs the three checks above in path order for a source pod and destination Service, covering every ready backend |
 | `detect_idle_timeout` | Holds a TCP connection open from a source pod to a Service and reports if and when it gets closed (up to 60s) |
-
-`run_probe` (a live connection test from an ephemeral container) is not built yet.
+| `run_probe` | After explicit approval, uses an ephemeral container in the source Pod to test TCP reachability to an in-cluster Service |
 
 All tools return the same structure:
 
@@ -32,7 +31,7 @@ All tools return the same structure:
 
 ### Limitations
 
-Everything except `detect_idle_timeout` works from the Kubernetes API only. That means:
+Everything except `detect_idle_timeout` and `run_probe` works from read-only Kubernetes API data only. That means:
 
 - `check_dns` never sends a DNS query, so it can't tell you whether a particular name resolves.
 - Only standard `NetworkPolicy` objects are evaluated. Cilium/Calico CRDs, AdminNetworkPolicy and service mesh policy are not.
@@ -123,6 +122,26 @@ The probe waits up to 5 seconds for the connection, then watches it for `max_wai
 
 It runs inside the source container through `pods/exec`, so the image needs `sh`, a BusyBox-style `nc`, `awk`, `sleep`, `mkfifo`, a writable `/tmp` and readable `/proc/net/tcp` and `/proc/uptime`. ExternalName, headless and IPv6-only Services are not supported.
 
+### Live TCP probe
+
+`run_probe` adds a fixed-command `busybox:1.36.1` ephemeral container to the source Pod and attempts one TCP connection to an in-cluster Service. It does not send application data. The timeout defaults to 5 seconds and is capped at 30 seconds. A failed connection is reported as inconclusive because the probe cannot identify whether NetworkPolicy, routing, or the Service caused the failure.
+
+The call requires explicit user approval: set `approved` to `true` only after approval for this probe. The ephemeral-container entry cannot be removed from a Pod; it remains in the Pod spec after the test and is removed only when that Pod is recreated. Each probe adds a new entry. ExternalName, headless and IPv6-only Services are unsupported.
+
+```json
+{
+  "source_namespace": "scenario-networkpolicy",
+  "source_pod": "client",
+  "destination_namespace": "kube-system",
+  "destination_service": "kube-dns",
+  "port": 53,
+  "timeout_seconds": 5,
+  "approved": true
+}
+```
+
+The probe image and command are fixed; the tool accepts no arbitrary command or external target.
+
 ## Using it with Claude
 
 Claude Code:
@@ -148,7 +167,7 @@ Claude Desktop (`claude_desktop_config.json`):
 
 The API-based tools only need `get` and `list`; [deploy/rbac.yaml](./deploy/rbac.yaml) has the ClusterRole. Secrets are never read.
 
-`detect_idle_timeout` is the exception. It needs `create` on `pods/exec` in the source pod's namespace, which the base role does not grant. Apply [deploy/active-probe-rbac.yaml](./deploy/active-probe-rbac.yaml) in each namespace where you want to allow it (leave the ServiceAccount subject pointing at the namespace the server runs in), or give your own user the equivalent when running from a local kubeconfig. The probe runs a fixed script, takes no user-supplied commands and only connects to in-cluster Services.
+`detect_idle_timeout` needs `create` on `pods/exec`. `run_probe` needs `update` on `pods/ephemeralcontainers` and `get` on `pods/log`. The base role grants none of these. Apply [deploy/active-probe-rbac.yaml](./deploy/active-probe-rbac.yaml) in each source Pod namespace where active probes are allowed (leave the ServiceAccount subject pointing at the namespace the server runs in), or grant your local kubeconfig user the equivalent namespace-scoped permissions. `run_probe` also requires explicit `approved: true`; its MCP annotation marks the operation destructive so supporting clients can request confirmation.
 
 ## Layout
 
