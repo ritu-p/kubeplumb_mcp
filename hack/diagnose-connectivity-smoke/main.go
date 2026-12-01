@@ -11,7 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rituk/kubeplumb_mcp/internal/diagnose"
+	"github.com/ritu-p/kubeplumb_mcp/internal/diagnose"
 )
 
 func main() {

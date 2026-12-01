@@ -1,4 +1,4 @@
-module github.com/rituk/kubeplumb_mcp
+module github.com/ritu-p/kubeplumb_mcp
 
 go 1.24
 

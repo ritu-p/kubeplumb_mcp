@@ -12,7 +12,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	"github.com/rituk/kubeplumb_mcp/internal/diagnose"
+	"github.com/ritu-p/kubeplumb_mcp/internal/diagnose"
 )
 
 const (
@@ -63,7 +63,7 @@ func Register(s *mcp.Server, cs kubernetes.Interface, restConfig *rest.Config) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "detect_idle_timeout",
 		Description: "Measure when a held-open TCP connection from a source Pod container to an in-cluster " +
-			"Service closes. Requires pods/exec permission and sh, BusyBox-compatible nc, awk, sleep, mkfifo, writable /tmp, and /proc TCP state in the container. " +
+			"Service closes. This requires permission to run commands in the source Pod and a container with basic networking and shell tools, plus a writable temporary folder and access to connection status. " +
 			"Allows up to 5 seconds to establish the connection and observes it for at most 60 seconds; a connection that remains open through the limit is reported as such. " +
 			"This active probe reports timing only and does not attribute the close to a specific component.",
 		Annotations: &mcp.ToolAnnotations{

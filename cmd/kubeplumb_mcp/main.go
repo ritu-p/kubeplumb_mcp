@@ -12,8 +12,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rituk/kubeplumb_mcp/internal/kube"
-	"github.com/rituk/kubeplumb_mcp/internal/tools"
+	"github.com/ritu-p/kubeplumb_mcp/internal/kube"
+	"github.com/ritu-p/kubeplumb_mcp/internal/tools"
 )
 
 // set with -ldflags "-X main.version=..."
