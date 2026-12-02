@@ -25,7 +25,12 @@ type ConnectivityFlow struct {
 }
 
 // DiagnoseConnectivity runs DNS, Service, and NetworkPolicy checks in path order.
-// NetworkPolicy evaluation covers every ready Pod backend of the destination Service.
+// It checks:
+//   - that the cluster DNS Service, CoreDNS Pods, and DNS endpoints are healthy;
+//   - that the destination Service exposes the requested port and has ready backends;
+//   - that standard NetworkPolicy rules allow traffic to every ready backend Pod,
+//     using the resolved targetPort.
+//
 // It does not perform a DNS query or verify packet delivery.
 func DiagnoseConnectivity(ctx context.Context, cs kubernetes.Interface, flow ConnectivityFlow) (Result, error) {
 	if flow.SourceNamespace == "" || flow.SourcePod == "" ||

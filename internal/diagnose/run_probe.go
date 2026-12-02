@@ -38,7 +38,13 @@ type RunProbeFlow struct {
 }
 
 // RunProbe adds an approved, fixed-command ephemeral container to a running Pod
-// and attempts one TCP connection to an in-cluster Service.
+// and attempts one TCP connection to an in-cluster Service. It checks:
+//   - that explicit approval and valid source, destination, port, and timeout are provided;
+//   - that the Service exposes the requested TCP port and has a supported IPv4 ClusterIP;
+//   - that the source Pod exists and is running;
+//   - whether a TCP connection can be established from the source Pod to the Service.
+//
+// The probe does not send application data or identify why a connection failed.
 func RunProbe(ctx context.Context, cs kubernetes.Interface, flow RunProbeFlow) (Result, error) {
 	if !flow.Approved {
 		return Result{}, fmt.Errorf("run_probe requires explicit approval (approved must be true)")

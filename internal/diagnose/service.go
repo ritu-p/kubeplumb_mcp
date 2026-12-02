@@ -15,10 +15,15 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-// CheckService verifies that a Service has at least one ready backend:
-// it exists, exposes the port, its selector matches Ready pods, named
-// targetPorts resolve and the EndpointSlices have ready endpoints.
-// Pass port 0 to check every port.
+// CheckService checks whether a Service has usable ready backends:
+//   - the Service exists and exposes the requested port (or all ports if port is 0);
+//   - its selector, if present, matches non-deleting Pods and at least one is Ready;
+//   - named targetPorts resolve to a port on a Ready Pod;
+//   - its EndpointSlices contain at least one ready endpoint.
+//
+// An undeclared numeric targetPort produces a warning, since declaring container
+// ports is optional. Selectorless Services are checked via their EndpointSlices.
+// ExternalName Services are inconclusive because they have no in-cluster endpoints.
 //
 // An error means the check couldn't run (e.g. forbidden). Problems it finds
 // come back as a blocked Result with a nil error.
