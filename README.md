@@ -180,7 +180,11 @@ deploy/              RBAC
 hack/                kind script, scenarios, smoke test
 ```
 
+
 Adding a check: write it with tests in `internal/diagnose`, register it in `internal/tools/tools.go`, add any RBAC it needs to `deploy/rbac.yaml`, and drop a broken scenario in `hack/scenarios`.
+
+## Demo 
+https://www.loom.com/share/87cc36c3ea7646cdb95ac2396386ce05
 
 ## License
 
